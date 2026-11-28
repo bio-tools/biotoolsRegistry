@@ -172,6 +172,7 @@ class BaseTestObject(TestCase):
     # SETUP ------------------------------------------------------------------------------------------------------------
     @classmethod
     def setUpTestData(cls):
+        Command().handle()
         # Ran once to set up non-modified data
         # This should be run once globally not once per BaseTestObject, but it does double the speed of tests
         es = BaseTestObject._initialize_ES()
@@ -184,16 +185,6 @@ class BaseTestObject(TestCase):
         self.client = APIClient()
         self.client.credentials()
         self.switch_user(superuser_registration_data, True)
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cmd = Command()
-        cmd.handle()
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
 
     @staticmethod
     def read_schema():

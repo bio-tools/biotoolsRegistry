@@ -59,6 +59,14 @@ jobs:
     - name: set up docker compose
       uses: docker/setup-compose-action@v1
 
+    - name: fetch the current EDAM rolling release
+      run: |
+        curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+          https://edamontology.org/EDAM.owl \
+          -o backend/data/edam/owl/EDAM_rolling.owl
+        printf '%s\n' rolling > backend/data/edam/current_version.txt
+        sha256sum backend/data/edam/owl/EDAM_rolling.owl
+
     - name: build and run
       run: docker compose up -d --build mysql elasticsearch backend
 

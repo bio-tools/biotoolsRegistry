@@ -1,6 +1,7 @@
 # Deterministic provider only for disposable CI/rehearsal stacks.
 services:
   backend:
+    command: python manage.py runserver 0.0.0.0:8000 --insecure
     environment:
       - BIOTOOLS_GITHUB_BRIDGE_URL=http://bridge-stub:8000/github-to-biotools
   bridge-stub:
