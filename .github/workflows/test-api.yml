@@ -98,6 +98,7 @@ jobs:
       run: |
         docker compose -f compose.yml -f tests/rehearsal/ci.yml up -d --no-deps backend bridge-stub
         docker exec biotools-backend python manage.py migrate --noinput
+        docker exec biotools-backend python manage.py parse_edam
         docker exec -i -e BIOTOOLS_ALLOW_TEST_SEED=biotools-refresh biotools-backend python manage.py shell < tests/browser/seed_bridge.py
     - name: verify import review and explicit save
       working-directory: tests/browser
@@ -111,6 +112,10 @@ jobs:
         BIOTOOLS_TEST_USERNAME: migration-bridge-1440
         BIOTOOLS_TEST_PASSWORD: Migration-test-only-2026
       run: npm test -- github-import.spec.js
+
+    - name: show rehearsal logs on failure
+      if: failure()
+      run: docker compose -f compose.yml -f tests/rehearsal/ci.yml logs --no-color --tail 150 backend bridge-stub
 
     - name: tear down
       # Cleanup also covers a partially started deterministic bridge rehearsal.
