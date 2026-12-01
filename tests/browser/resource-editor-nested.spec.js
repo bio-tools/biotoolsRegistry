@@ -42,6 +42,7 @@ async function save(page, code = 200) {
   return result;
 }
 async function addFunction(page) {
+  await page.locator('.editor-sections a[href="#nested-function"]').click();
   await page.getByRole('button', { name: 'Add function', exact: true }).click();
   const section = functions(page).last();
   await choose(page, section, 'Choose operation 1', 'operation_0292');
@@ -96,6 +97,12 @@ test.describe('nested resource editor', () => {
       await page.reload();
       await expect(functions(page)).toHaveCount(2);
       const second = functions(page).last();
+      const functionBounds = await functions(page).evaluateAll(nodes => nodes.map(node => {
+        const { left, top, bottom } = node.getBoundingClientRect();
+        return { left, top, bottom };
+      }));
+      expect(functionBounds[1].left).toBe(functionBounds[0].left);
+      expect(functionBounds[1].top).toBeGreaterThan(functionBounds[0].bottom);
       page.once('dialog', dialog => dialog.dismiss());
       await second.getByRole('button', { name: 'Remove output 1', exact: true }).click();
       await expect(outputs(second)).toHaveCount(2);
@@ -114,6 +121,7 @@ test.describe('nested resource editor', () => {
       if (width > 760) {
         expect(inputBox.x + inputBox.width).toBeLessThan(operationBox.x);
         expect(operationBox.x + operationBox.width).toBeLessThan(outputBox.x);
+        expect(Math.max(inputBox.y, operationBox.y, outputBox.y) - Math.min(inputBox.y, operationBox.y, outputBox.y)).toBeLessThan(2);
       } else {
         expect(inputBox.y + inputBox.height).toBeLessThan(operationBox.y);
         expect(operationBox.y + operationBox.height).toBeLessThan(outputBox.y);
@@ -156,6 +164,7 @@ test.describe('nested resource editor', () => {
   test('editing a rich existing function preserves unrelated metadata', async ({ page, request }) => {
     const before = await (await request.get('/api/t/editor-demo?format=json')).json();
     await signIn(page, 'editor-demo');
+    await page.locator('.editor-sections a[href="#nested-function"]').click();
     const note = functions(page).first().getByLabel('Note', { exact: true });
     const original = await note.inputValue();
     await note.fill('A nested browser round-trip preservation check.');

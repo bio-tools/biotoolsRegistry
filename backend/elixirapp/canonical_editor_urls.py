@@ -42,6 +42,8 @@ urlpatterns = [
     path('_workflow/designs/<uuid:identifier>/', workflow_drafts.detail, name='workflow-design'),
     path('_workflow/designs/<uuid:identifier>/share/', workflow_drafts.share, name='workflow-design-share'),
     path('_workflow/shared/', workflow_drafts.shared, name='workflow-shared'),
+    path('_workflow/public/', workflow_drafts.public_collection, name='workflow-public'),
+    path('_workflow/public/<uuid:identifier>/', workflow_drafts.public_detail, name='workflow-public-detail'),
     path('', include(([path('_migration/html/', include(html_urls.page_patterns)), *editor_patterns], 'html'))),
 ]
 

@@ -47,7 +47,7 @@ describe('basic resource editor', () => {
   it('previews the unsaved record and indicates when the preview needs refreshing', async () => {
     await wrapper.get('#editor-name').setValue('Unsaved preview name');
     fetchMock.mockResolvedValueOnce(new Response('<h1>Unsaved preview name</h1>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
-    await wrapper.findAll('button').find(button => button.text() === 'Preview record')!.trigger('click');
+    await wrapper.get('.editor-heading').findAll('button').find(button => button.text() === 'Preview record')!.trigger('click');
     await flushPromises();
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(sent.resource.name).toBe('Unsaved preview name');
@@ -57,6 +57,25 @@ describe('basic resource editor', () => {
     expect(wrapper.text()).toContain('Draft changed. Refresh the preview');
     expect((wrapper.get('#editor-name').element as HTMLInputElement).value).toBe('Updated after preview');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only the active section and keeps changes when switching sections', async () => {
+    const navigation = wrapper.get('.editor-section-links');
+    expect(wrapper.get('#editor-name').isVisible()).toBe(true);
+    expect(wrapper.get('#nested-function').isVisible()).toBe(false);
+    await wrapper.get('#editor-name').setValue('Draft name');
+    await navigation.get('a[href="#nested-function"]').trigger('click');
+    expect(navigation.get('[aria-current]').attributes('href')).toBe('#nested-function');
+    expect(wrapper.get('#editor-name').isVisible()).toBe(false);
+    expect(wrapper.get('#nested-function').isVisible()).toBe(true);
+    expect(wrapper.get('#nested-credit').isVisible()).toBe(false);
+    await navigation.get('a[href="#nested-credit"]').trigger('click');
+    expect(wrapper.get('#nested-function').isVisible()).toBe(false);
+    expect(wrapper.get('#nested-credit').isVisible()).toBe(true);
+    expect(wrapper.get('#nested-link').isVisible()).toBe(false);
+    await navigation.get('a[href="#editor-name"]').trigger('click');
+    expect(wrapper.get<HTMLInputElement>('#editor-name').element.value).toBe('Draft name');
+    history.replaceState(null, '', location.pathname);
   });
   it('keeps rich out-of-scope fields in the snapshot and adopts authoritative readback', async () => {
     await wrapper.get('#editor-name').setValue('Basic edit');

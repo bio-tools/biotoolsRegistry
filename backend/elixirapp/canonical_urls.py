@@ -19,6 +19,8 @@ urlpatterns = [
     path('_workflow/designs/<uuid:identifier>/', workflow_drafts.detail, name='workflow-design'),
     path('_workflow/designs/<uuid:identifier>/share/', workflow_drafts.share, name='workflow-design-share'),
     path('_workflow/shared/', workflow_drafts.shared, name='workflow-shared'),
+    path('_workflow/public/', workflow_drafts.public_collection, name='workflow-public'),
+    path('_workflow/public/<uuid:identifier>/', workflow_drafts.public_detail, name='workflow-public-detail'),
     re_path(r'^(?:(?:tool|t)/)?(?:biotools:)?(?P<identifier>[A-Za-z0-9.~_-]{1,100})/?$',
             tool_detail.detail, name='canonical-detail'),
 ]

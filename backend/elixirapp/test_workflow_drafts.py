@@ -95,6 +95,38 @@ class WorkflowDraftTests(matching.WorkflowMatchingTests):
         self.assertEqual(self.send('post', '/_workflow/shared/', {'token': token}).status_code, 404)
         self.assertTrue(WorkflowDesign.objects.filter(pk=design['id']).exists())
 
+    def test_community_publication_is_opt_in_and_removed_on_edit(self):
+        draft = self.create()
+        url = '/_workflow/designs/' + draft['id'] + '/'
+        public = '/_workflow/public/'
+        preview = public + draft['id'] + '/'
+        guest = Client()
+        self.assertEqual(guest.get(preview, **CANONICAL).status_code, 404)
+        linked = self.send('post', url + 'share/', {'action': 'create'}, draft['revision']).json()
+        self.assertEqual(guest.get(public, **CANONICAL).json()['items'], [])
+        self.client.force_login(self.other)
+        self.assertEqual(self.send('post', url + 'share/', {'action': 'publish'}, linked['revision']).status_code, 404)
+        self.client.force_login(self.owner)
+        published = self.send('post', url + 'share/', {'action': 'publish'}, linked['revision']).json()
+        self.assertTrue(published['published'])
+        self.assertEqual(guest.get(public, **CANONICAL).json()['items'], [
+            {'id': draft['id'], 'title': 'My draft', 'author': self.owner.username},
+        ])
+        read = guest.get(preview, **CANONICAL)
+        self.assertEqual(read.status_code, 200)
+        self.assertTrue(read.json()['readOnly'])
+        self.assertEqual(read.json()['graph']['steps'][0]['note'], 'Important note')
+        Resource.objects.filter(pk=self.tool.pk).update(visibility=0)
+        self.assertEqual(guest.get(preview, **CANONICAL).status_code, 404)
+        Resource.objects.filter(pk=self.tool.pk).update(visibility=1)
+        unlisted = self.send('post', url + 'share/', {'action': 'unpublish'}, published['revision']).json()
+        self.assertEqual(guest.get(preview, **CANONICAL).status_code, 404)
+        self.assertEqual(self.send('post', '/_workflow/shared/', {'token': linked['token']}).status_code, 200)
+        published = self.send('post', url + 'share/', {'action': 'publish'}, unlisted['revision']).json()
+        result = self.send('put', url, {'title': 'Edited', 'graph': read.json()['graph']}, published['revision'])
+        self.assertFalse(result.json()['published'])
+        self.assertEqual(guest.get(preview, **CANONICAL).status_code, 404)
+
     def test_invalid_graph_never_replaces_saved_draft(self):
         design = self.create()
         url = '/_workflow/designs/' + design['id'] + '/'
@@ -225,11 +257,13 @@ class WorkflowDraftConcurrencyTests(TransactionTestCase):
         graph = {'version': 1, 'steps': [], 'connections': []}
         draft = WorkflowDesign.objects.create(owner=owner, title='Backed up', graph=graph, share_digest='a' * 64)
         backup = WorkflowDesign.objects.filter(pk=draft.pk).values('id', 'owner_id', 'title', 'graph', 'revision', 'share_digest').get()
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes('elixir')
         try:
-            MigrationExecutor(connection).migrate([('elixir', '0006_domain_name_lock')])
+            executor.migrate([('elixir', '0006_domain_name_lock')])
             self.assertNotIn(WorkflowDesign._meta.db_table, connection.introspection.table_names())
         finally:
-            MigrationExecutor(connection).migrate([('elixir', '0007_workflow_design')])
+            MigrationExecutor(connection).migrate(latest)
         WorkflowDesign.objects.create(**backup)
         restored = WorkflowDesign.objects.filter(pk=draft.pk).values('id', 'owner_id', 'title', 'graph', 'revision', 'share_digest').get()
         self.assertEqual(restored, backup)

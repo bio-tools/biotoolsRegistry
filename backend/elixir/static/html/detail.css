@@ -34,17 +34,16 @@
 .edam-term > .edam-link { display: flex; flex: none; }
 .edam-link a { display: inline-flex; align-items: center; }
 .edam-link img { display: block; width: 16px; height: 16px; object-fit: contain; }
-.function-row { padding: 16px; margin-block: 12px; border: 1px solid #87939a; border-radius: 8px; background: #f2f4f5; }
-.function-row h3 { color: #173e4b; font-size: var(--text-body); margin-bottom: 16px; }
+.function-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.function-row { min-width: 0; padding: 16px; border: 1px solid #87939a; border-radius: 8px; background: #f2f4f5; }
+.function-header { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 14px; }
+.function-row .function-header h3 { color: #173e4b; font-size: var(--text-body); margin: 0; }
+.function-header .metadata-note { margin: 4px 0 0; }
 .function-flow { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1.15fr) 20px minmax(0, 1fr); gap: 8px; align-items: start; }
 .function-flow h4 { font-size: var(--text-ui); margin: 0 0 8px; color: #343a40; }
 .function-branch { min-width: 0; }
-.function-output { text-align: end; }
-.function-output .io-item { justify-items: end; }
-.function-output .formats { justify-content: flex-end; }
 .function-arrow { color: #52646d; font-size: 18px; text-align: center; margin-top: 40px; }
 .operations { min-width: 0; }
-.operations h4 { text-align: center; }
 .operation-list, .io-list { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
 .operation-list .edam-term { width: 100%; justify-content: space-between; font-weight: 600; }
 .io-item { display: grid; justify-items: start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid #87939a; border-radius: 6px; background: #fff; }

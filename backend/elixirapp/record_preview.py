@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 from elixir.resource_ui import SchemaUnavailable, public_fields, resource_descriptor
 from elixirapp.browser_auth import browser_login_required
 from elixirapp.resource_editor import existing
-from elixirapp.tool_detail import elixir_badges, publication_identifiers
+from elixirapp.tool_detail import elixir_badges, function_sections, public_values, publication_identifiers
 
 
 class PreviewList(list):
@@ -39,15 +39,6 @@ def shape_matches(value, field):
         return isinstance(value, list) and all(shape_matches(item, field['item']) for item in value)
     return {'string': isinstance(value, str), 'boolean': isinstance(value, bool),
             'number': type(value) in (int, float)}.get(kind, False)
-
-
-def public_values(value, field):
-    if isinstance(value, dict) and field['kind'] == 'object':
-        return {name: public_values(item, child) for name, item in value.items()
-                if (child := field.get('fields', {}).get(name)) and child.get('public')}
-    if isinstance(value, list) and field['kind'] == 'array':
-        return [public_values(item, field['item']) for item in value]
-    return value
 
 
 def view_value(value, name=''):
@@ -99,10 +90,7 @@ def preview(request, identifier=None):
     if any(not fields.get(name, {}).get('public') for name in specialized):
         return JsonResponse({'detail': 'Public record schema is unavailable.'}, status=503)
     metadata = public_fields(data, descriptor['contract'], handled=specialized)
-    concept_paths = {f'function.{parent}.{leaf}' for parent in ('operation', 'input.data', 'input.format', 'output.data', 'output.format')
-                     for leaf in ('uri', 'term')}
-    functions = [{'record': view_value(item), 'extra': public_fields(item, fields['function']['item'], handled=concept_paths)}
-                 for item in data.get('function') or [] if isinstance(item, dict)]
+    functions = function_sections(data, fields['function'])
     publication_paths = {'publication.' + path for path in ('doi', 'pmid', 'pmcid', 'type', 'version', 'note',
         'metadata.title', 'metadata.authors.name', 'metadata.journal', 'metadata.date', 'metadata.abstract', 'metadata.citationCount')}
     publications = []

@@ -2,21 +2,23 @@
 import { computed } from 'vue';
 import SchemaFields from './SchemaFields.vue';
 import type { EditorError, Field, ResourceEditor } from './resource-editor';
-const props = defineProps<{ draft: ResourceEditor; fields: Record<string, Field>; endpoint: string; errors: EditorError[]; disabled: boolean }>();
+const props = defineProps<{ draft: ResourceEditor; fields: Record<string, Field>; endpoint: string; errors: EditorError[]; disabled: boolean; activeSection?: string }>();
 const visible = computed(() => Object.entries(props.fields).filter(([name, field]) => field.writable &&
-  !['name', 'description', 'homepage', 'toolType', 'function'].includes(name)));
-const basicFields = computed(() => Object.fromEntries(visible.value.filter(([name, field]) => name === 'topic' ||
-  (field.kind !== 'object' && field.item?.kind !== 'object'))));
-const recordFields = computed(() => Object.fromEntries(visible.value.filter(([name, field]) => name !== 'topic' &&
-  (field.kind === 'object' || field.item?.kind === 'object'))));
+  !['name', 'description', 'homepage', 'toolType', 'function', 'editPermission'].includes(name)));
+const basicFields = computed(() => Object.fromEntries(visible.value.filter(([, field]) =>
+  field.kind !== 'object' && field.item?.kind !== 'object')));
+const recordFields = computed(() => Object.fromEntries(visible.value.filter(([, field]) =>
+  field.kind === 'object' || field.item?.kind === 'object')));
 </script>
 <template>
-  <div id="metadata-labels" class="metadata-editor" tabindex="-1">
-    <section v-if="Object.keys(basicFields).length" class="metadata-section panel-card" aria-label="Additional details">
-      <h2 class="panel-title">Additional details</h2>
+  <div class="metadata-editor">
+    <section v-if="Object.keys(basicFields).length" v-show="!activeSection || activeSection === 'labels'"
+      id="metadata-labels" tabindex="-1" class="metadata-section panel-card" aria-labelledby="metadata-labels-title">
+      <h2 id="metadata-labels-title" class="panel-title">Labels</h2>
       <SchemaFields :record="draft" :fields="basicFields" :path="[]" :endpoint="endpoint" :errors="errors" :disabled="disabled" />
     </section>
-    <SchemaFields :record="draft" :fields="recordFields" :path="[]" :endpoint="endpoint" :errors="errors" :disabled="disabled" />
+    <SchemaFields v-for="(field, name) in recordFields" v-show="!activeSection || activeSection === name" :key="name"
+      :record="draft" :fields="{ [name]: field }" :path="[]" :endpoint="endpoint" :errors="errors" :disabled="disabled" />
   </div>
 </template>
 <style>

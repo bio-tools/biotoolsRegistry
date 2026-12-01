@@ -132,8 +132,8 @@ test.describe('Detail and workflow presentation', () => {
     });
     await page.route('**/_workflow/function/**', route => route.fulfill({ json: { resource, function: fn, schemaRevision: 'schema' } }));
     await page.goto('/workflows/design/');
-    await expect(page.getByText('ⓘ').first()).toHaveAttribute('title', /broader and narrower/);
-    await expect(page.getByText('ⓘ').last()).toHaveAttribute('title', /missing, obsolete or unrecognized/);
+    await page.getByText('Match options', { exact: true }).click();
+    await expect(page.getByText(/broader and narrower terms.*missing, obsolete or unrecognized/)).toBeVisible();
     await page.getByRole('button', { name: 'Choose data type' }).click();
     await page.getByRole('combobox', { name: 'Find data terms' }).fill('data_2044');
     await page.getByRole('dialog').getByRole('option').first().click();

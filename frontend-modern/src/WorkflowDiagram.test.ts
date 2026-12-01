@@ -20,8 +20,10 @@ it('shows annotated steps and distinguishes reviewed and unreviewed branches', a
   expect(wrapper.text()).toContain('Alignment');
   expect(wrapper.text()).toContain('Sequences');
   expect(wrapper.text()).toContain('FASTA');
-  expect(wrapper.text()).toContain('1. exact');
-  expect(wrapper.text()).toContain('2. Unreviewed');
+  expect(wrapper.get('.tool-name a').attributes('href')).toBe('/a');
+  expect(wrapper.findAll('.diagram-step:first-child h4').map(heading => heading.text())).toEqual(['input', 'operation', 'output']);
+  expect(wrapper.get('svg desc').text()).toContain('Tool a output (Sequences, FASTA) to Tool b input (Sequences, FASTA) · exact');
+  expect(wrapper.get('svg desc').text()).toContain('Tool c input (Sequences, FASTA) · Unreviewed — Review');
   expect(wrapper.findAll('path[marker-end]')).toHaveLength(2);
   expect(wrapper.findAll('path[marker-end]')[1]!.attributes('stroke-dasharray')).toBe('6 4');
   graph.steps[0]!.function.input = [];

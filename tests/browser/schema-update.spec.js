@@ -95,11 +95,13 @@ test('same-build schema activation, persistence and compatible rollback through 
         state.baseline = await config(page);
         expect(state.baseline.schema.contract.fields.download.item.fields).not.toHaveProperty('cmd');
         await sameBundle(page);
+        await page.locator('.editor-sections a[href="#nested-topic"]').click();
         await page.getByRole('button', { name: /^Choose topic 1:/ }).click();
         await expect(page.getByRole('dialog')).toContainText('Bioinformatics');
         await expect(page.getByRole('dialog').getByRole('combobox')).toBeFocused();
         await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
         await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.locator('.editor-sections a[href="#editor-name"]').click();
         await page.getByLabel('Name', { exact: true }).fill('Unsaved schema draft');
         await expect(page.getByRole('button', { name: 'Discard changes', exact: true })).toBeEnabled();
       }
@@ -116,6 +118,7 @@ test('same-build schema activation, persistence and compatible rollback through 
       const draft = JSON.parse(fs.readFileSync(await (await download).path()));
       expect(draft.name).toBe('Unsaved schema draft');
       expect(draft.topic[0].uri).toBe('http://edamontology.org/topic_0091');
+      await page.locator('.editor-sections a[href="#nested-topic"]').click();
       await page.getByRole('button', { name: /^Choose topic 1:/ }).click();
       await expect(page.getByRole('dialog')).toContainText('Revised bioinformatics');
       await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
@@ -125,21 +128,28 @@ test('same-build schema activation, persistence and compatible rollback through 
       const current = await config(page);
       expect(current.schemaRevision).not.toBe(baseline.schemaRevision);
       await sameBundle(page);
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await expect(page.getByLabel('Release maturity', { exact: true })).toHaveValue('Mature');
       await expect(page.getByText('Activated fixture release guidance: added', { exact: true })).toBeVisible();
+      await page.locator('.editor-sections a[href="#nested-function"]').click();
       await expect(page.getByLabel('Function annotation added', { exact: true })).toBeVisible();
       await expect(page.locator('.function-diagram')).toHaveCount(1);
+      await page.locator('.editor-sections a[href="#nested-download"]').click();
       await expect(page.getByLabel('Installation command', { exact: true })).toBeVisible();
       await page.getByLabel('Installation command', { exact: true }).fill('install schema-fixture');
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await page.getByLabel('Release maturity', { exact: true }).selectOption('Preview');
       await save(page, 200);
       await page.reload();
+      await page.locator('.editor-sections a[href="#nested-download"]').click();
       await expect(page.getByLabel('Installation command', { exact: true })).toHaveValue('install schema-fixture');
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await expect(page.getByLabel('Release maturity', { exact: true })).toHaveValue('Preview');
       const stored = await (await page.request.get(`/api/t/${id}?format=json`)).json();
       expect(stored.download[0].cmd).toBe('install schema-fixture');
       expect(stored.topic[0].uri).toBe('http://edamontology.org/topic_0091');
       expect(await page.locator('html').evaluate(element => element.scrollWidth <= innerWidth)).toBe(true);
+      await page.locator('.editor-sections a[href="#nested-download"]').click();
       await page.locator('#nested-download').screenshot({ path: info.outputPath(`${proxy}-${size}-new-field.png`) });
       const detail = await page.context().newPage();
       await detail.goto(`/${id}`);
@@ -152,6 +162,7 @@ test('same-build schema activation, persistence and compatible rollback through 
       expect(search.schemaRevision).toBe(current.schemaRevision);
       await detail.close();
       // Preserve a soon-to-be-removed value in storage to exercise correction after activation.
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await page.getByLabel('Release maturity', { exact: true }).selectOption('Mature');
       await save(page, 200);
     }
@@ -159,10 +170,13 @@ test('same-build schema activation, persistence and compatible rollback through 
     for (const { page, id } of states) {
       await page.reload();
       await sameBundle(page);
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await expect(page.getByLabel('Release stage', { exact: true })).toHaveValue('Mature');
       await expect(page.locator('#nested-maturity option:disabled')).toHaveText('Mature (no longer allowed)');
       await expect(page.getByRole('button', { name: /^(Save changes|Publish tool)$/ })).toBeDisabled();
+      await page.locator('.editor-sections a[href="#nested-download"]').click();
       await expect(page.getByLabel('Installation command', { exact: true })).toHaveValue('install schema-fixture');
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await page.getByLabel('Release stage', { exact: true }).selectOption('Preview');
       // Bypass only the UI's enum restriction, retaining its current metadata and revisions.
       await page.route(`**/${id}/edit/save/`, route => {
@@ -178,7 +192,9 @@ test('same-build schema activation, persistence and compatible rollback through 
     for (const { page } of states) {
       await page.reload();
       await sameBundle(page);
+      await page.locator('.editor-sections a[href="#metadata-labels"]').click();
       await expect(page.getByLabel('Release maturity', { exact: true })).toHaveValue('Preview');
+      await page.locator('.editor-sections a[href="#nested-download"]').click();
       await expect(page.getByLabel('Installation command', { exact: true })).toHaveValue('install schema-fixture');
       await expect(page.locator('#nested-maturity option[value="Mature"]')).toHaveCount(1);
       await save(page, 200);

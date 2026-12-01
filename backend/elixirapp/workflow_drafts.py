@@ -6,11 +6,12 @@ import uuid
 
 from django.core import signing
 from django.db import DatabaseError, transaction
+from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from elixir.edam_lookup import EdamUnavailable
 from elixir.models import Function, Resource, WorkflowDesign
@@ -47,7 +48,14 @@ def payload(request):
 
 def summary(design):
     return {'id': str(design.pk), 'title': design.title, 'revision': str(design.revision),
-            'shared': bool(design.share_digest), 'updated': design.updated.isoformat()}
+            'shared': bool(design.share_digest), 'published': design.published, 'updated': design.updated.isoformat()}
+
+
+def list_offset(request):
+    raw = request.GET.get('offset', '0')
+    if set(request.GET) - {'offset'} or len(request.GET.getlist('offset')) > 1 or not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) > 100000:
+        raise ValueError('Invalid workflow list offset.')
+    return int(raw)
 
 
 def unresolved_steps(graph, *, lock=False):
@@ -119,10 +127,7 @@ def collection(request):
         return denied
     try:
         if request.method == 'GET':
-            raw_offset = request.GET.get('offset', '0')
-            if set(request.GET) - {'offset'} or len(request.GET.getlist('offset')) > 1 or not raw_offset.isascii() or not raw_offset.isdecimal() or int(raw_offset) > 100000:
-                raise ValueError('Invalid draft list offset.')
-            offset = int(raw_offset)
+            offset = list_offset(request)
             designs = list(WorkflowDesign.objects.filter(owner=request.user).order_by('-updated', 'id')[offset:offset + 101])
             return JsonResponse({'items': [summary(design) for design in designs[:100]], 'more': len(designs) > 100})
         body = parse(request)
@@ -174,7 +179,7 @@ def detail(request, identifier):
         title, graph = payload(request)
         new_revision = uuid.uuid4()
         updated = WorkflowDesign.objects.filter(pk=design.pk, owner=request.user, revision=expected).update(
-            title=title, graph=graph, revision=new_revision, share_digest=None, updated=timezone.now())
+            title=title, graph=graph, revision=new_revision, share_digest=None, published=False, updated=timezone.now())
         if not updated:
             return error('stale_revision', 'The draft changed. Keep your local copy and reload.', 409)
         design.refresh_from_db()
@@ -194,8 +199,9 @@ def share(request, identifier):
         return denied
     try:
         body = parse(request)
-        if body.get('action') not in ('create', 'revoke'):
-            raise ValueError('Choose create or revoke.')
+        action = body.get('action')
+        if action not in ('create', 'revoke', 'publish', 'unpublish'):
+            raise ValueError('Choose a sharing or publication action.')
         try:
             expected = uuid.UUID(request.headers.get('If-Match', ''))
         except ValueError:
@@ -203,16 +209,21 @@ def share(request, identifier):
         design = WorkflowDesign.objects.filter(pk=identifier, owner=request.user).first()
         if design is None:
             return error('not_found', 'Draft not found.', 404)
-        if body['action'] == 'create' and unresolved_steps(design.graph):
+        if action == 'publish' and not design.graph['steps']:
+            return error('empty_draft', 'Add a function before publishing your workflow.', 409)
+        if action in ('create', 'publish') and unresolved_steps(design.graph):
             return error('unresolved_draft', 'A referenced function is hidden or unavailable. Review the draft before sharing.', 409)
-        token = secrets.token_urlsafe(32) if body['action'] == 'create' else None
-        digest = hashlib.sha256(token.encode()).hexdigest() if token else None
+        token = secrets.token_urlsafe(32) if action == 'create' else None
+        if action in ('publish', 'unpublish'):
+            changes = {'published': action == 'publish'}
+        else:
+            changes = {'share_digest': hashlib.sha256(token.encode()).hexdigest() if token else None}
         revision = uuid.uuid4()
         updated = WorkflowDesign.objects.filter(pk=design.pk, owner=request.user, revision=expected).update(
-            share_digest=digest, revision=revision, updated=timezone.now())
+            **changes, revision=revision, updated=timezone.now())
         if not updated:
             return error('stale_revision', 'The draft changed. Keep your local copy and reload.', 409)
-        return JsonResponse({'revision': str(revision), 'token': token})
+        return JsonResponse({'revision': str(revision), 'token': token, 'published': changes.get('published', design.published)})
     except (ValueError, RecursionError) as exc:
         return error('invalid_draft', str(exc), 400)
     except (DatabaseError, EdamUnavailable, SchemaUnavailable):
@@ -229,15 +240,47 @@ def shared(request):
         if not isinstance(token, str) or not 32 <= len(token) <= 100 or not token.isascii():
             return error('not_found', 'Shared design not found.', 404)
         digest = hashlib.sha256(token.encode()).hexdigest()
-        with transaction.atomic():
-            design = WorkflowDesign.objects.select_for_update().filter(share_digest=digest).first()
-            if design is None or unresolved_steps(design.graph, lock=True):
-                return error('not_found', 'Shared design not found.', 404)
-            response = JsonResponse({'title': design.title, 'graph': design.graph, 'readOnly': True})
-        response['Referrer-Policy'] = 'no-referrer'
-        return response
+        return read_visible_design(WorkflowDesign.objects.filter(share_digest=digest))
     except (ValueError, RecursionError):
         return error('not_found', 'Shared design not found.', 404)
     except (DatabaseError, EdamUnavailable, SchemaUnavailable):
         logger.exception('Shared workflow unavailable')
         return error('draft_unavailable', 'Shared designs are temporarily unavailable.', 503)
+
+
+def read_visible_design(designs, missing='Shared design not found.', *, public=False):
+    with transaction.atomic():
+        design = designs.select_for_update().first()
+        if design is None or unresolved_steps(design.graph, lock=True):
+            return error('not_found', missing, 404)
+        result = {'title': design.title, 'graph': design.graph, 'readOnly': True}
+        if public:
+            result['author'] = design.owner.get_username()
+        response = JsonResponse(result)
+    response['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+@never_cache
+@require_safe
+def public_collection(request):
+    try:
+        offset = list_offset(request)
+        designs = WorkflowDesign.objects.filter(published=True).order_by('-updated', 'id')
+        rows = list(designs.values('id', 'title', author=F('owner__username'))[offset:offset + 21])
+        return JsonResponse({'items': rows[:20], 'more': len(rows) > 20})
+    except ValueError as exc:
+        return error('invalid_offset', str(exc), 400)
+    except DatabaseError:
+        logger.exception('Public workflow list unavailable')
+        return error('draft_unavailable', 'Published workflows are temporarily unavailable.', 503)
+
+
+@never_cache
+@require_safe
+def public_detail(request, identifier):
+    try:
+        return read_visible_design(WorkflowDesign.objects.filter(pk=identifier, published=True), 'Published workflow not found.', public=True)
+    except (DatabaseError, EdamUnavailable, SchemaUnavailable):
+        logger.exception('Public workflow unavailable')
+        return error('draft_unavailable', 'This workflow is temporarily unavailable.', 503)

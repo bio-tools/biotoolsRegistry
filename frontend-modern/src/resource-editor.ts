@@ -33,7 +33,7 @@ type ResourceValue<T> = T extends { id: string; value: infer V }[] ? ResourceVal
   : T extends object ? { [K in keyof T]: ResourceValue<T[K]> } : T;
 export type ResourceEditor = EditorValue<Resource>;
 export type EditorPath = readonly (string | { readonly itemId: string })[];
-type WirePath = readonly (string | number)[];
+export type WirePath = readonly (string | number)[];
 export type ContractNotice = { path: EditorPath; reason: string };
 export type Submission = {
   readonly payload: Readonly<Record<string, Json>>;
@@ -47,33 +47,30 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** Check only the shapes needed by the form; the server validates field values on save. */
-export function editorShapeError(value: unknown, contract?: Field): string | null {
-  if (!isObject(value)) return 'The JSON record must be an object.';
-  if (Object.hasOwn(value, '__proto__')) return 'The JSON record contains an unsupported field: __proto__.';
-  function check(item: unknown, field: Field, path: string): string | null {
-    if (item === null) return null;
+/** Check the shapes needed by the form; the server validates field values. */
+export function editorShapeErrors(value: unknown, contract?: Field): Pick<EditorError, 'wirePath' | 'message'>[] {
+  if (!isObject(value)) return [{ wirePath: [], message: 'The JSON record must be an object.' }];
+  if (Object.hasOwn(value, '__proto__')) return [{ wirePath: ['__proto__'], message: 'The JSON record contains an unsupported field.' }];
+  const errors: Pick<EditorError, 'wirePath' | 'message'>[] = [];
+  function check(item: unknown, field: Field, wirePath: WirePath): void {
+    if (item === null) return;
     if (field.kind === 'object') {
-      if (!isObject(item)) return `${path} must be an object.`;
-      for (const [name, child] of Object.entries(item)) {
+      if (!isObject(item)) errors.push({ wirePath, message: 'Must be an object enclosed in curly braces.' });
+      else for (const [name, child] of Object.entries(item)) {
         const childField = field.fields && Object.hasOwn(field.fields, name) ? field.fields[name] : undefined;
-        if (childField) {
-          const error = check(child, childField, path ? `${path}.${name}` : name);
-          if (error) return error;
-        }
+        if (childField) check(child, childField, [...wirePath, name]);
       }
     } else if (field.kind === 'array') {
-      if (!Array.isArray(item)) return `${path} must be a list.`;
-      if (field.item) for (const [index, child] of item.entries()) {
-        const error = check(child, field.item, `${path}[${index}]`);
-        if (error) return error;
+      if (!Array.isArray(item)) errors.push({ wirePath, message: 'Must be a list enclosed in square brackets.' });
+      else if (field.item) for (const [index, child] of item.entries()) {
+        check(child, field.item, [...wirePath, index]);
       }
     } else if (field.kind === 'number' ? typeof item !== 'number' || !Number.isFinite(item) : typeof item !== field.kind) {
-      return `${path} must be ${field.kind === 'string' ? 'text' : `a ${field.kind}`}.`;
+      errors.push({ wirePath, message: `Must be ${field.kind === 'string' ? 'text' : `a ${field.kind}`}.` });
     }
-    return null;
   }
-  return contract ? check(value, contract, '') : null;
+  if (contract) check(value, contract, []);
+  return errors;
 }
 
 function load(value: unknown, ancestors = new Set<unknown>()): unknown {

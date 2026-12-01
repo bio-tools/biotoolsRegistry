@@ -27,7 +27,7 @@ def canonical_family(path):
         return 'edam'
     if re.fullmatch(r'/_resource-drafts/(?:[a-f0-9-]{36}/)?', path):
         return 'editor'
-    if re.fullmatch(r'/_workflow/(?:matches/|function/|compare/|shared/|designs/(?:[a-f0-9-]{36}/(?:share/)?)?)', path):
+    if re.fullmatch(r'/_workflow/(?:matches/|function/|compare/|shared/|public/(?:[a-f0-9-]{36}/)?|designs/(?:[a-f0-9-]{36}/(?:share/)?)?)', path):
         return 'workflow-matches'
     if re.fullmatch(
             r'/(?:domain-manager/?|subdomain/?|edit-(?:domain|subdomain)(?:/[A-Za-z0-9-]{2,40})?/?|workflows(?:/design)?/?|[A-Za-z0-9.~_-]{1,100}/manage/?)', path):

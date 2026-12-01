@@ -31,6 +31,7 @@ test('canonical search and editor use the permanent EDAM lookup', async ({ page 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   expect((await config('#editor-config')).edamEndpoint).toBe('/_edam/terms/');
   await expect(page.locator('.resource-editor')).toBeVisible();
+  await page.locator('.editor-sections a[href="#nested-topic"]').click();
   const lookup = page.waitForResponse(response => new URL(response.url()).pathname === '/_edam/terms/');
   await page.getByRole('button', { name: /^Choose topic 1:/ }).click();
   expect((await lookup).status()).toBe(200);

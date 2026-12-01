@@ -11,5 +11,6 @@ class WorkflowDesign(models.Model):
     graph = models.JSONField()
     revision = models.UUIDField(default=uuid.uuid4, editable=False)
     share_digest = models.CharField(max_length=64, null=True, unique=True)
+    published = models.BooleanField(default=False, db_index=True)
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)

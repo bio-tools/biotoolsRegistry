@@ -7,6 +7,7 @@ test.describe('workflow designer', () => {
   test('keeps the draft controls within a narrow screen', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await page.goto('/workflows/design/');
+    await page.getByText('Sharing and draft files', { exact: true }).click();
     await expect(page.getByLabel('Restore draft')).toBeVisible();
     expect(await page.locator('html').evaluate(element => element.scrollWidth <= innerWidth)).toBe(true);
   });
@@ -29,12 +30,12 @@ test.describe('workflow designer', () => {
       await page.getByRole('dialog').getByRole('option').first().click();
       await page.getByRole('button', { name: 'Apply selection' }).click();
       await page.getByRole('button', { name: 'Search functions' }).click();
-      const item = page.locator('li').filter({ hasText: 'Sequence Workbench (demo)' }).filter({ has: page.getByRole('button', { name: 'Add tool to workflow' }) }).first();
+      const item = page.locator('.candidate-list > li').filter({ hasText: 'Sequence Workbench (demo)' }).first();
       await expect(item).toBeVisible();
-      await item.getByRole('button', { name: 'Add tool to workflow' }).click();
-      await item.getByRole('button', { name: 'Add tool to workflow' }).click();
-      await item.getByRole('button', { name: 'Add tool to workflow' }).click();
-      await expect(page.getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
+      await item.getByRole('button', { name: 'Add tool to workflow' }).first().click();
+      await item.getByRole('button', { name: 'Add tool to workflow' }).first().click();
+      await item.getByRole('button', { name: 'Add tool to workflow' }).first().click();
+      await expect(page.locator('.diagram-step').getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
       await expect(page.getByRole('img', { name: /Connections between workflow steps/ })).toBeVisible();
       await page.getByLabel('Output', { exact: true }).selectOption({ index: 1 });
       await page.getByLabel('Input', { exact: true }).selectOption({ index: 2 });
@@ -76,6 +77,7 @@ test.describe('workflow designer', () => {
       await expect(page.getByRole('list', { name: 'Connections' })).toContainText(/(related|unknown|conflict) — Check conversion manually/);
       await page.screenshot({ path: testInfo.outputPath(`designer-${width}.png`), fullPage: true });
       const download = page.waitForEvent('download');
+      await page.getByText('Sharing and draft files', { exact: true }).click();
       await page.getByRole('button', { name: 'Download draft' }).click();
       const saved = await download;
       expect(saved.suggestedFilename()).toBe('biotools-workflow-design.json');
@@ -95,11 +97,11 @@ test.describe('workflow designer', () => {
       await page.unroute('**/_workflow/function/**');
       await page.getByLabel('Restore draft').setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{"version":999}') });
       await expect(page.getByRole('alert')).toContainText('Unsupported or invalid draft');
-      await expect(page.getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
+      await expect(page.locator('.diagram-step').getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
       await page.route('**/_workflow/matches/**', route => route.fulfill({ status: 503, json: { error: { message: 'Try again' } } }));
       await page.getByRole('button', { name: 'Search functions' }).click();
       await expect(page.getByRole('alert')).toContainText('Try again');
-      await expect(page.getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
+      await expect(page.locator('.diagram-step').getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(3);
       expect(await page.locator('html').evaluate(element => element.scrollWidth <= innerWidth)).toBe(true);
       if (width === 1440) {
         await page.locator('body').evaluate(body => { body.style.zoom = '2'; });
@@ -111,12 +113,12 @@ test.describe('workflow designer', () => {
 
   test('keyboard users can select a function and connect two steps', async ({ page }) => {
     await page.goto('/workflows/design/');
-    const picker = page.getByRole('button', { name: 'Choose data type' });
+    const picker = page.getByRole('button', { name: 'Choose operation' });
     await picker.focus();
     await page.keyboard.press('Enter');
-    const query = page.getByRole('combobox', { name: 'Find data terms' });
+    const query = page.getByRole('combobox', { name: 'Find operation terms' });
     await expect(query).toBeFocused();
-    await page.keyboard.type('data_2044');
+    await page.keyboard.type('operation_2928');
     await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(1);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -125,14 +127,15 @@ test.describe('workflow designer', () => {
     await expect(picker).toBeFocused();
     await page.getByRole('button', { name: 'Search functions' }).focus();
     await page.keyboard.press('Enter');
-    const item = page.locator('li').filter({ hasText: 'Sequence Workbench (demo)' }).filter({ has: page.getByRole('button', { name: 'Add tool to workflow' }) }).first();
+    await expect(page.getByRole('region', { name: 'Matching tools' }).getByRole('link', { name: 'Sequence Workbench (demo)' })).toHaveAttribute('href', '/detail-demo');
+    const item = page.locator('.candidate-list > li').filter({ hasText: 'Sequence Workbench (demo)' }).first();
     await expect(item).toBeVisible();
-    await item.getByRole('button', { name: 'Add tool to workflow' }).focus();
+    await item.getByRole('button', { name: 'Add tool to workflow' }).first().focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(1);
-    await item.getByRole('button', { name: 'Add tool to workflow' }).focus();
+    await expect(page.locator('.diagram-step').getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(1);
+    await item.getByRole('button', { name: 'Add tool to workflow' }).first().focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(2);
+    await expect(page.locator('.diagram-step').getByRole('heading', { name: 'Sequence Workbench (demo)' })).toHaveCount(2);
     await page.getByLabel('Output', { exact: true }).focus();
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowDown');

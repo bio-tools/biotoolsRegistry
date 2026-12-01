@@ -121,8 +121,8 @@ def matching_parameters(parameters):
     if direction not in ('input', 'output'):
         raise ValueError('Choose input or output direction.')
     selected = {scope: parameters.get(scope, '') for scope in ('data', 'format', 'operation')}
-    if not selected['data'] and not selected['format']:
-        raise ValueError('Choose a data type or format.')
+    if not any(selected.values()):
+        raise ValueError('Choose a data type, format or operation.')
     mode = parameters.get('mode', 'exact')
     include = parameters.get('include', 'matches')
     if mode not in ('exact', 'related') or include not in ('matches', 'unknown', 'all'):
@@ -261,7 +261,12 @@ def matching_candidates(parameters):
     revisions = {scope: vocabulary.revision for scope, vocabulary in vocabularies.items()}
     bound = digest({'query': query, 'schema': descriptor['revision'], 'vocabulary': revisions})
     cursor = parameters.get('cursor', '')
-    phase, after = 'io', 0
+    operation_only = not (query['data'] or query['format'])
+    initial_phase = 'function' if operation_only else 'io'
+    allowed_phases = {initial_phase}
+    if not operation_only and query['include'] != 'matches':
+        allowed_phases.add('missing')
+    phase, after = initial_phase, 0
     if cursor:
         if len(cursor) > 2048:
             raise ValueError('Invalid matching cursor.')
@@ -272,17 +277,18 @@ def matching_candidates(parameters):
         if not isinstance(state, dict) or state.get('bound') != bound:
             raise StaleCursor('The query, schema or vocabulary changed. Restart the search.')
         phase, after = state.get('phase'), state.get('after')
-        if phase not in ('io', 'missing') or type(after) is not int or after < 0:
+        if phase not in allowed_phases or type(after) is not int or after < 0:
             raise ValueError('Invalid matching cursor.')
 
     direction = query['direction']
     model = Input if direction == 'input' else Output
-    if phase == 'missing' and query['include'] == 'matches':
-        raise ValueError('Invalid matching cursor.')
-    rows = (model.objects.filter(function__resource__visibility=1, pk__gt=after)
-            .select_related('data', 'function__resource').order_by('pk') if phase == 'io' else
-            Function.objects.filter(resource__visibility=1, pk__gt=after, **{direction + '__isnull': True})
-            .select_related('resource').order_by('pk'))
+    if phase == 'io':
+        rows = model.objects.filter(function__resource__visibility=1, pk__gt=after).select_related('data', 'function__resource')
+    else:
+        rows = Function.objects.filter(resource__visibility=1, pk__gt=after).select_related('resource')
+        if phase == 'missing':
+            rows = rows.filter(**{direction + '__isnull': True})
+    rows = rows.order_by('pk')
     if query['include'] != 'all':
         possible = {scope: matching_uris(query[scope], vocabulary, parents[scope], query['mode'])
                     for scope, vocabulary in vocabularies.items()}

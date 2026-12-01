@@ -9,8 +9,9 @@ import PermissionEditor from './PermissionEditor.vue';
 import GithubImport from './GithubImport.vue';
 import { applySuggestions } from './github-import';
 import { errorLocation, nestedTarget } from './nested-editor';
-import { backendErrorsToEditor, editorShapeError, editorToResource, editorToSubmission, newEditorItem,
-  resourceToEditor, supportedSchema, type EditorError, type Json, type Resource, type ResourceSchema } from './resource-editor';
+import { jsonPath, jsonPosition, jsonSyntaxIssue, jsonValueRange, type JsonIssue } from './json-diagnostics';
+import { backendErrorsToEditor, currentEditorPath, editorShapeErrors, editorToResource, editorToSubmission, newEditorItem,
+  resourceToEditor, supportedSchema, type EditorError, type EditorPath, type Json, type Resource, type ResourceSchema } from './resource-editor';
 
 type Config = { resource: Resource; revision: string | null; endpoint: string; validateEndpoint?: string; previewEndpoint?: string;
   schema?: ResourceSchema | null; schemaRevision?: string | null; bridgeEndpoint?: string | null; publicationEndpoint?: string | null;
@@ -20,7 +21,11 @@ const config = ref<Config>({ ...props });
 const draft = ref(resourceToEditor(props.resource));
 const baseline = ref(JSON.stringify(props.resource));
 const raw = ref(JSON.stringify(editorToResource(draft.value), null, 2));
-const rawError = ref('');
+const rawIssues = ref<JsonIssue[]>([]);
+const rawError = computed(() => rawIssues.value.length > 0);
+const jsonOpen = ref(false);
+const jsonInput = ref<HTMLTextAreaElement>();
+const jsonSummary = ref<HTMLElement>();
 const dirty = computed(() => !!rawError.value || JSON.stringify(editorToResource(draft.value)) !== baseline.value);
 const savedDraftSnapshot = ref('');
 const unstoredChanges = computed(() => dirty.value && (!!rawError.value || JSON.stringify(editorToResource(draft.value)) !== savedDraftSnapshot.value));
@@ -42,9 +47,30 @@ const controller = new AbortController();
 const schemaReady = computed(() => supportedSchema(config.value.schema, config.value.schemaRevision));
 const unavailable = computed(() => pending.value || !schemaReady.value || !!rawError.value);
 const snapshot = computed(() => editorToSubmission(draft.value, config.value.schema?.contract));
+const blockerMessage = (reason: string) => reason === 'removed-choice'
+  ? 'This value is no longer allowed. Replace it with a supported value.'
+  : 'This field is unsupported. Remove it from the JSON to validate or save.';
+const wireLocation = (editorPath: EditorPath) => {
+  const path = currentEditorPath(draft.value, editorPath);
+  return path?.filter((part, index) => part !== 'value' || typeof path[index - 1] !== 'number');
+};
+const jsonIssues = computed<JsonIssue[]>(() => {
+  if (rawError.value) return rawIssues.value;
+  return [
+    ...snapshot.value.blockers.map(blocker => ({ wirePath: wireLocation(blocker.path), message: blockerMessage(blocker.reason) })),
+    ...errors.value.map(error => ({ wirePath: error.path ? wireLocation(error.path) : error.wirePath, message: error.message })),
+  ];
+});
 const fields = computed(() => config.value.schema?.contract.fields || {});
-const sections = computed(() => Object.entries(fields.value).filter(([, field]) => field.writable &&
-  (field.kind === 'object' || field.item?.kind === 'object')));
+const sections = computed(() => [
+  { name: 'basic', target: 'editor-name', icon: 'object' as const, label: 'Basic information' },
+  { name: 'labels', target: 'metadata-labels', icon: 'topic' as const, label: 'Labels' },
+  ...Object.entries(fields.value).filter(([name, field]) => name !== 'editPermission' && field.writable &&
+    (field.kind === 'object' || field.item?.kind === 'object')).map(([name, field]) =>
+    ({ name, target: `nested-${name}`, icon: sectionIcon(field.path, field.kind), label: field.label })),
+  { name: 'editPermission', target: 'nested-editPermission', icon: 'lock' as const, label: 'Editing permissions' },
+]);
+const activeSection = ref('basic');
 const selectedTypes = computed(() => (draft.value.toolType || []).map(item => item.value));
 const types = computed(() => {
   const choices = fields.value.toolType?.choices || [];
@@ -68,30 +94,51 @@ watch(draft, () => {
 function updateJSON(event: Event) {
   raw.value = (event.target as HTMLTextAreaElement).value;
   validationMessage.value = '';
+  errors.value = [];
   try {
     const value: unknown = JSON.parse(raw.value);
-    const shapeError = editorShapeError(value, config.value.schema?.contract);
-    if (shapeError) throw new Error(shapeError);
+    rawIssues.value = editorShapeErrors(value, config.value.schema?.contract);
+    if (rawError.value) return;
     const record = value as Record<string, Json>;
     if (Object.hasOwn(record, 'biotoolsID')) idEdited = true;
     applyingJSON = true;
     const current = ++jsonSequence;
     applySuggestions(draft.value, record);
     for (const key of Object.keys(draft.value)) if (!Object.hasOwn(record, key)) Reflect.deleteProperty(draft.value, key);
-    rawError.value = '';
-    errors.value = [];
     saved.value = false;
-    validationMessage.value = '';
     nextTick(() => { if (current === jsonSequence) applyingJSON = false; });
   } catch (error) {
     ++jsonSequence; applyingJSON = false;
-    rawError.value = error instanceof SyntaxError ? 'The JSON is incomplete or invalid.'
-      : error instanceof Error ? error.message : 'The JSON record could not be read.';
+    rawIssues.value = [error instanceof SyntaxError ? jsonSyntaxIssue(raw.value, error)
+      : { message: 'The JSON record could not be read.' }];
   }
 }
 function restoreJSON() {
-  ++jsonSequence; applyingJSON = false; rawError.value = '';
+  ++jsonSequence; applyingJSON = false; rawIssues.value = [];
   raw.value = JSON.stringify(editorToResource(draft.value), null, 2);
+}
+
+function issueLocation(issue: JsonIssue) {
+  if (issue.offset !== undefined) {
+    const { line, column } = jsonPosition(raw.value, issue.offset);
+    return `Line ${line}, column ${column}`;
+  }
+  return issue.wirePath?.length ? jsonPath(issue.wirePath) : '';
+}
+
+function focusJsonIssue(issue: JsonIssue) {
+  const input = jsonInput.value;
+  if (!input) return;
+  const range: [number, number] | undefined = issue.offset === undefined
+    ? jsonValueRange(raw.value, issue.wirePath ?? [])
+    : [issue.offset, Math.min(issue.offset + 1, raw.value.length)];
+  if (!range) return;
+  input.focus();
+  input.setSelectionRange(...range);
+  const { line, column } = jsonPosition(raw.value, range[0]);
+  const style = getComputedStyle(input);
+  input.scrollTop = Math.max(0, line - 3) * parseFloat(style.lineHeight);
+  input.scrollLeft = Math.max(0, column - 12) * parseFloat(style.fontSize) * .6;
 }
 
 function changeType(type: string, checked: boolean) {
@@ -104,6 +151,27 @@ function errorTarget(error: EditorError) {
   const field = error.wirePath[0];
   return typeof field === 'string' && ['name', 'description', 'homepage', 'biotoolsID', 'toolType'].includes(field)
     ? `editor-${field}` : error.path?.length ? nestedTarget(draft.value, error) : null;
+}
+function sectionForField(field: string | number | undefined) {
+  if (typeof field !== 'string' || ['name', 'description', 'homepage', 'biotoolsID', 'toolType'].includes(field)) return 'basic';
+  return sections.value.some(section => section.name === field) ? field : 'labels';
+}
+function sectionFromHash() {
+  const target = location.hash.slice(1);
+  const section = sections.value.find(section => target === section.target ||
+    (section.target.startsWith('nested-') && target.startsWith(section.target + '-')));
+  activeSection.value = section?.name ?? (target.startsWith('nested-')
+    ? sectionForField(target.slice('nested-'.length).split('-')[0]) : 'basic');
+}
+async function openSection(event: MouseEvent, section: string, target: string) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  activeSection.value = section;
+  history.replaceState(history.state, '', '#' + target);
+  await nextTick();
+  const control = document.getElementById(target);
+  control?.focus({ preventScroll: true });
+  control?.scrollIntoView?.({ block: 'nearest' });
 }
 
 function confirmLeave() { return (!unstoredChanges.value && !pending.value && !privateDraftPending.value) || window.confirm('Discard unsaved changes and leave this page?'); }
@@ -123,6 +191,8 @@ function beforeNavigation(event: Event) {
   if (!confirmLeave()) { event.preventDefault(); event.stopImmediatePropagation(); }
 }
 onMounted(() => {
+  sectionFromHash();
+  window.addEventListener('hashchange', sectionFromHash);
   window.addEventListener('beforeunload', beforeUnload);
   document.addEventListener('click', beforeNavigation, true);
   document.addEventListener('submit', beforeNavigation, true);
@@ -130,6 +200,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   controller.abort();
+  window.removeEventListener('hashchange', sectionFromHash);
   window.removeEventListener('beforeunload', beforeUnload);
   document.removeEventListener('click', beforeNavigation, true);
   document.removeEventListener('submit', beforeNavigation, true);
@@ -191,7 +262,7 @@ async function openPrivateDraft(item: PrivateDraft) {
   try {
     const response = await browserRequest(`${config.value.draftsEndpoint}${item.id}/`, { headers: privateHeaders() });
     const body = await response.json();
-    draft.value = resourceToEditor(body.resource); rawError.value = ''; raw.value = JSON.stringify(body.resource, null, 2);
+    draft.value = resourceToEditor(body.resource); rawIssues.value = []; raw.value = JSON.stringify(body.resource, null, 2);
     if (body.target) config.value.revision = body.recordRevision;
     privateDraft.value = body; pendingDraftId = ''; savedDraftSnapshot.value = JSON.stringify(editorToResource(draft.value));
     idEdited = !!body.resource.biotoolsID; errors.value = []; previewHtml.value = ''; privateDraftStatus.value = 'Private draft opened.';
@@ -251,7 +322,10 @@ async function save(validateOnly = false) {
     privateDraft.value = null; savedDraftSnapshot.value = ''; pendingDraftId = '';
     if (config.value.draftsEndpoint) await listPrivateDrafts();
     saved.value = true;
-    if (result.editUrl) history.replaceState(null, '', result.editUrl);
+    if (result.editUrl) {
+      const target = activeSection.value === 'basic' ? '' : sections.value.find(section => section.name === activeSection.value)?.target;
+      history.replaceState(null, '', result.editUrl + (target ? '#' + target : ''));
+    }
     document.title = `Edit ${result.resource.name} | bio.tools`;
   } catch (error) {
     if (controller.signal.aborted) return;
@@ -261,9 +335,10 @@ async function save(validateOnly = false) {
       errors.value = backendErrorsToEditor(error.body, submission);
     }
     if (!errors.value.length) errors.value = [{ path: [], wirePath: [],
-      message: 'Save could not be confirmed. Your draft is retained; check the record before retrying.' }];
+      message: validateOnly ? 'Validation could not be completed. Try again.' :
+        'Save could not be confirmed. Your draft is retained; check the record before retrying.' }];
     await nextTick();
-    errorSummary.value?.focus();
+    (jsonSummary.value || errorSummary.value)?.focus();
   } finally { pending.value = false; }
 }
 </script>
@@ -277,39 +352,35 @@ async function save(validateOnly = false) {
         <p v-else class="editor-intro">Describe your software and its scientific functions.</p>
         <a v-if="config.detailUrl" :href="config.detailUrl">View record</a>
       </div>
-    </header>
-    <section v-if="config.draftsEndpoint" class="editor-card private-drafts panel-card" aria-label="Private drafts">
-      <h2 class="panel-title"><UiIcon name="lock" />Private drafts</h2>
-      <p>Save unfinished work privately. A draft becomes public only when you publish the record.</p>
-      <div class="private-drafts-actions"><button type="button" class="secondary" :disabled="pending || privateDraftPending || !!rawError" @click="savePrivateDraft">{{ privateDraft ? 'Update private draft' : 'Save private draft' }}</button>
-        <span role="status">{{ privateDraftStatus }}</span><p v-if="privateDraftError" role="alert">{{ privateDraftError }}</p></div>
-      <details v-if="privateDrafts.length" class="private-drafts-list"><summary>Open a private draft</summary>
+      <div v-if="config.previewEndpoint || config.draftsEndpoint" class="editor-heading-actions">
+        <button v-if="config.previewEndpoint" type="button" class="secondary" :disabled="unavailable || previewPending" @click="previewRecord">{{ previewPending ? 'Loading preview...' : previewHtml ? 'Refresh preview' : 'Preview record' }}</button>
+        <button v-if="previewHtml" type="button" class="secondary" :disabled="previewPending" @click="previewHtml = ''">Close preview</button>
+        <button v-if="config.draftsEndpoint" type="button" class="secondary" :disabled="pending || privateDraftPending || rawError" @click="savePrivateDraft">{{ privateDraft ? 'Update private draft' : 'Save private draft' }}</button>
+      </div>
+      <p v-if="privateDraftStatus" class="editor-heading-feedback" role="status">{{ privateDraftStatus }}</p>
+      <p v-if="privateDraftError" class="editor-heading-feedback" role="alert">{{ privateDraftError }}</p>
+      <p v-if="previewError" class="editor-heading-feedback" role="alert">{{ previewError }}</p>
+      <details v-if="config.draftsEndpoint && privateDrafts.length" class="private-drafts"><summary>Open a private draft</summary>
         <ul><li v-for="item in privateDrafts" :key="item.id"><span>{{ item.name }}</span>
           <button type="button" class="secondary" :disabled="privateDraftPending" @click="openPrivateDraft(item)">Open</button>
           <button type="button" class="secondary" :disabled="privateDraftPending" @click="deletePrivateDraft(item)">Delete</button></li></ul>
         <button v-if="moreDrafts" type="button" class="secondary" @click="listPrivateDrafts(true)">More drafts</button>
       </details>
+    </header>
+    <section v-if="previewHtml" class="editor-preview" aria-label="Record preview">
+      <p v-if="JSON.stringify(editorToResource(draft)) !== previewSnapshot" role="status">Draft changed. Refresh the preview to see the latest changes.</p>
+      <p>Preview of your draft. Live publication metrics are omitted. Save changes to publish the record.</p>
+      <iframe title="Preview of the tool record" :srcdoc="previewHtml" sandbox="" />
     </section>
-    <section v-if="config.previewEndpoint" class="editor-preview" aria-label="Record preview">
-      <div class="preview-heading">
-        <button type="button" class="secondary" :disabled="unavailable || previewPending" @click="previewRecord">{{ previewPending ? 'Loading preview...' : previewHtml ? 'Refresh preview' : 'Preview record' }}</button>
-        <button v-if="previewHtml" type="button" class="secondary" :disabled="previewPending" @click="previewHtml = ''">Close preview</button>
-        <span v-if="previewHtml && JSON.stringify(editorToResource(draft)) !== previewSnapshot" role="status">Draft changed. Refresh the preview to see the latest changes.</span>
-      </div>
-      <p v-if="previewError" role="alert">{{ previewError }}</p>
-      <template v-if="previewHtml">
-        <p>Preview of your draft. Live publication metrics are omitted. Save changes to publish the record.</p>
-        <iframe title="Preview of the tool record" :srcdoc="previewHtml" sandbox="" />
-      </template>
-    </section>
-    <div v-if="errors.length" ref="errorSummary" tabindex="-1" role="alert" class="message error editor-errors">
+    <div v-if="errors.length && !jsonOpen" ref="errorSummary" tabindex="-1" role="alert" class="message error editor-errors">
       <h2>Changes not saved</h2>
       <ul><li v-for="(error, index) in errors" :key="index">
-        <a v-if="errorTarget(error)" :href="`#${errorTarget(error)}`">{{ error.wirePath.length ? errorLocation(draft, error) + ': ' : '' }}{{ error.message }}</a>
+        <a v-if="errorTarget(error)" :href="`#${errorTarget(error)}`"
+          @click="openSection($event, sectionForField(error.wirePath[0]), errorTarget(error)!)">{{ error.wirePath.length ? errorLocation(draft, error) + ': ' : '' }}{{ error.message }}</a>
         <span v-else>{{ error.wirePath.length ? errorLocation(draft, error) + ': ' : '' }}{{ error.message }}</span>
       </li></ul>
     </div>
-    <div v-if="schemaReady && snapshot.blockers.length" role="alert" class="message error editor-errors">
+    <div v-if="!jsonOpen && schemaReady && snapshot.blockers.length" role="alert" class="message error editor-errors">
       <h2>This record cannot yet be saved here</h2>
       <ul><li v-for="(blocker, index) in snapshot.blockers" :key="index">{{ blocker.path[0] }}: {{ blocker.reason === 'removed-choice' ? 'A stored choice is no longer allowed. Correct it before saving; it remains in your draft.' : 'An unsupported field must be retained in the exported draft.' }}</li></ul>
     </div>
@@ -324,25 +395,40 @@ async function save(validateOnly = false) {
     <GithubImport v-if="schemaReady && config.schema && config.publicationEndpoint" source="publication" :endpoint="config.publicationEndpoint" :schema="config.schema"
       :current="editorToResource(draft)" :identifier="config.revision ? String(draft.biotoolsID) : null" :disabled="unavailable"
       @apply="applySuggestions(draft, $event)" /></div></section>
-    <details class="editor-json-panel panel-card">
-      <summary class="panel-title">JSON record <span class="editor-help" tabindex="0" role="img" aria-label="The current record in JSON format. Changes in the form and JSON are synchronized; save to publish them." title="The current record in JSON format. Changes in the form and JSON are synchronized; save to publish them.">ⓘ</span></summary>
-      <p>This is the current record in JSON format. Form and JSON changes update each other. Save changes to publish them.</p>
-      <label for="editor-json">Resource JSON</label><textarea id="editor-json" :value="raw" rows="14" :disabled="pending" :readonly="!schemaReady" spellcheck="false" @input="updateJSON" />
+    <details class="editor-json-panel panel-card" @toggle="jsonOpen = ($event.target as HTMLDetailsElement).open">
+      <summary class="panel-title">Tool entry as JSON <span class="editor-help" tabindex="0" role="img" aria-label="The current record in JSON format. Changes in the form and JSON are synchronized; save to publish them." title="The current record in JSON format. Changes in the form and JSON are synchronized; save to publish them.">ⓘ</span></summary>
+      <label for="editor-json">Resource JSON</label>
+      <textarea id="editor-json" ref="jsonInput" :value="raw" rows="14" wrap="off" :disabled="pending"
+        :readonly="!schemaReady" spellcheck="false" :aria-invalid="jsonOpen && jsonIssues.length > 0"
+        :aria-describedby="jsonOpen && jsonIssues.length ? 'json-feedback' : undefined" @input="updateJSON" />
+      <div v-if="rawError || (validationMessage && jsonOpen)" class="json-actions">
+        <button v-if="rawError" type="button" class="secondary" @click="restoreJSON">Restore JSON from form</button>
+        <span v-if="validationMessage && jsonOpen" role="status" aria-label="Validation status">{{ validationMessage }}</span>
+      </div>
+      <div v-if="jsonOpen && jsonIssues.length" id="json-feedback" ref="jsonSummary" role="alert" tabindex="-1" class="json-error">
+        <h2>{{ jsonIssues.length === 1 ? '1 issue in the JSON record' : jsonIssues.length + ' issues in the JSON record' }}</h2>
+        <ul>
+          <li v-for="(issue, index) in jsonIssues" :key="index">
+            <button v-if="issueLocation(issue)" type="button" class="json-location" @click="focusJsonIssue(issue)">{{ issueLocation(issue) }}</button>
+            {{ issue.message }}
+          </li>
+        </ul>
+        <p v-if="rawError">Correct the JSON to resume form editing and saving.</p>
+      </div>
     </details>
-    <div v-if="rawError" role="alert" class="json-error"><p>{{ rawError }} Correct the JSON or restore the last valid form values. Form editing and saving are paused.</p>
-      <button type="button" class="secondary" @click="restoreJSON">Restore JSON from form</button></div>
-    <p v-if="validationMessage" role="status" aria-label="Validation status">{{ validationMessage }}</p>
-    <form @submit.prevent="save()" :aria-busy="pending">
+    <p v-if="rawError && !jsonOpen" class="message error" role="alert">Open Tool entry as JSON to correct the errors and resume editing.</p>
+    <p v-if="validationMessage && !jsonOpen" role="status" aria-label="Validation status">{{ validationMessage }}</p>
+    <form novalidate @submit.prevent="save()" :aria-busy="pending">
       <nav class="editor-sections panel-card" aria-label="Editor sections">
         <h2 class="panel-title">Sections</h2>
         <div class="editor-section-links">
-          <a href="#editor-name"><UiIcon name="object" />Basic information</a><a href="#metadata-labels"><UiIcon name="topic" />Labels</a>
-          <a v-for="[name, field] in sections" :key="name" :href="`#nested-${name}`"><UiIcon :name="sectionIcon(field.path, field.kind)" />{{ field.label }}</a>
-          <a href="#nested-editPermission"><UiIcon name="lock" />Editing permissions</a>
+          <a v-for="section in sections" :key="section.name" :href="`#${section.target}`"
+            :aria-current="activeSection === section.name ? 'location' : undefined"
+            @click="openSection($event, section.name, section.target)"><UiIcon :name="section.icon" />{{ section.label }}</a>
         </div>
       </nav>
       <div class="editor-content">
-      <section class="editor-card panel-card" aria-labelledby="editor-basic-title">
+      <section v-show="activeSection === 'basic'" class="editor-card panel-card" aria-labelledby="editor-basic-title">
         <h2 id="editor-basic-title" class="panel-title"><UiIcon name="object" />Basic information</h2>
         <fieldset :disabled="unavailable" class="editor-fields" aria-labelledby="editor-basic-title">
         <div class="editor-pair">
@@ -368,9 +454,9 @@ async function save(validateOnly = false) {
         </fieldset>
         <p id="error-toolType" class="editor-field-error">{{ fieldErrors('toolType').join(' ') }}</p>
       </fieldset></section>
-      <FunctionEditor v-model="draft.function" :schema="fields.function" :endpoint="config.edamEndpoint" :errors="errors" :disabled="unavailable" />
-      <MetadataEditor :draft="draft" :fields="fields" :endpoint="config.edamEndpoint" :errors="errors" :disabled="unavailable" />
-      <PermissionEditor v-model="draft.editPermission" :can-manage="config.canManagePermissions === true" :errors="errors" :disabled="unavailable" />
+      <FunctionEditor v-show="activeSection === 'function'" v-model="draft.function" :schema="fields.function" :endpoint="config.edamEndpoint" :errors="errors" :disabled="unavailable" />
+      <MetadataEditor :active-section="activeSection" :draft="draft" :fields="fields" :endpoint="config.edamEndpoint" :errors="errors" :disabled="unavailable" />
+      <PermissionEditor v-show="activeSection === 'editPermission'" v-model="draft.editPermission" :can-manage="config.canManagePermissions === true" :errors="errors" :disabled="unavailable" />
       <div class="editor-actions">
         <button type="submit" :disabled="unavailable || privateDraftPending || !!snapshot.blockers.length">{{ pending ? 'Working...' : config.revision ? 'Save changes' : 'Publish tool' }}</button>
         <button v-if="config.validateEndpoint" type="button" class="secondary" :disabled="unavailable || !!snapshot.blockers.length" @click="save(true)">Validate without saving</button>
@@ -389,39 +475,44 @@ async function save(validateOnly = false) {
 .editor-heading-body { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .editor-heading a { white-space: nowrap; }
 .editor-intro { color: #526d79; margin: 0; }
+.editor-heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.editor-heading-feedback { margin: 8px 0 0; }
+.editor-heading-feedback[role="alert"] { color: #842b29; }
 .editor-preview { margin-bottom: 16px; }
-.preview-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .editor-preview iframe { width: 100%; height: 75vh; min-height: 500px; border: 1px solid #dce8ed; border-radius: 8px; background: white; }
 .editor-id { color: #575757; margin: 0; overflow-wrap: anywhere; }
-.private-drafts { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 24px; margin-bottom: 16px; }
-.private-drafts > h2 { grid-column: 1 / -1; margin-bottom: 0; }
-.private-drafts p { margin: 0; color: #526d79; }
-.private-drafts-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.private-drafts-actions p { color: #a94442; }
-.private-drafts-list { grid-column: 1 / -1; }
+.private-drafts { margin-top: 12px; }
+.private-drafts summary { cursor: pointer; color: var(--brand-dark); }
 .private-drafts ul { padding: 0; list-style: none; }
 .private-drafts li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
 .editor-imports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.editor-import-section { margin-bottom: 16px; }
+.editor-import-section { --panel-title-background: #256052; margin-bottom: 16px; }
 .editor-import-section > p { margin: 0 0 12px; color: #526d79; }
 .editor-imports :deep(.github-import) { margin: 0; }
 .editor-imports :deep(.github-import[open]) { grid-column: 1 / -1; }
 .editor-imports > p { margin: 0; align-self: center; }
-.editor-json-panel { margin-bottom: 20px; }
+.editor-json-panel { --panel-title-background: #5e4677; margin-bottom: 20px; }
 .editor-json-panel > summary { font-weight: 600; }
 .editor-json-panel:not([open]) { padding-bottom: 0; }
 .editor-json-panel:not([open]) > summary { margin-bottom: 0; border-radius: 7px; }
 .editor-json-panel > summary:focus-visible { outline-offset: -4px; outline-color: #fff; }
-.editor-json-panel > p { margin: 12px 0 16px; color: #526d79; }
-.editor-json-panel textarea { min-height: 240px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--text-ui); }
+.editor-json-panel label { display: block; margin-block: 12px 6px; }
+.editor-json-panel textarea { min-height: 240px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--text-ui); line-height: 1.5; }
 .editor-help { margin-left: 4px; cursor: help; }
+.json-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
 .json-error { margin-top: 12px; padding: 12px; border-left: 3px solid #a94442; background: #fff4f2; color: #842b29; }
-.json-error p { margin-bottom: 10px; }
+.json-error h2 { margin: 0; font-size: var(--text-heading); }
+.json-error ul { margin: 6px 0; padding-inline-start: 24px; }
+.json-error li + li { margin-top: 6px; }
+.json-error p { margin: 8px 0 0; }
+.json-error .json-location { display: inline; min-height: auto; max-width: 100%; border: 0; padding: 0; margin-inline-end: 4px;
+  background: none; color: var(--brand-dark); font: inherit; font-weight: 600; text-align: start; text-decoration: underline; overflow-wrap: anywhere; }
 .resource-editor form { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
 .editor-sections { position: sticky; top: 16px; display: block; margin: 0; font-size: var(--text-ui); }
 .editor-section-links { display: flex; flex-direction: column; }
 .editor-sections a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-decoration: none; border-radius: 4px; }
 .editor-sections a:hover { background: #e5f1f5; text-decoration: underline; }
+.editor-sections a[aria-current="location"] { color: #fff; background: var(--brand); font-weight: 600; }
 .editor-content { min-width: 0; }
 .required-label { color: #526d79; font-size: var(--text-caption); font-weight: 400; }
 .editor-fields label:has(+ .required-label) { display: inline-block; margin-right: 4px; }
@@ -454,7 +545,7 @@ input[readonly] { background: #f4f4f4; color: #575757; }
   .editor-section-links { flex-direction: row; flex-wrap: wrap; gap: 4px; }
 }
 @media (max-width: 600px) {
-  .private-drafts, .editor-imports { grid-template-columns: minmax(0, 1fr); }
+  .editor-imports { grid-template-columns: minmax(0, 1fr); }
   .editor-pair { grid-template-columns: 1fr; gap: 0; }
   .editor-types { grid-template-columns: 1fr; }
 }

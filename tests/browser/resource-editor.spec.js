@@ -107,6 +107,7 @@ test.describe('basic resource editor', () => {
       await signIn(page);
       const id = newID();
       await fillNew(page, id);
+      await page.locator('.editor-sections a[href="#nested-editPermission"]').click();
       const permissions = page.getByRole('region', { name: 'Editing permissions', exact: true });
       await expect(permissions.getByRole('radio', { name: 'Owner only', exact: true })).toBeChecked();
       await save(page, 201);
@@ -147,12 +148,14 @@ test.describe('basic resource editor', () => {
       const url = '/api/t/editor-enriched?format=json';
       const before = await (await request.get(url)).json();
       await signIn(page, editorUrl('editor-enriched'));
+      await page.locator('.editor-sections a[href="#nested-otherID"]').click();
       const identifiers = page.locator('#nested-otherID');
       const protectedInput = identifiers.getByRole('textbox', { name: 'Identifier value', exact: true })
         .filter({ visible: true });
       const protectedRow = identifiers.locator('.metadata-record').filter({ has: page.locator('input[value="biotools:editor-previous-id"]') });
       await expect(protectedInput.last()).toBeDisabled();
       await expect(protectedRow.getByRole('button', { name: /Remove identifier/ })).toBeDisabled();
+      await page.locator('.editor-sections a[href="#editor-name"]').click();
       await page.getByLabel('Name', { exact: true }).fill('Enriched Editor Updated');
       await save(page);
       await page.reload();
@@ -160,9 +163,11 @@ test.describe('basic resource editor', () => {
       const after = await (await request.get(url)).json();
       for (const key of ['publication', 'homepage_status', 'elixir_badge', 'otherID']) expect(after[key]).toEqual(before[key]);
       expect(after.publication[0].metadata.authors).toEqual([{ name: 'Fixture Author' }]);
+      await page.locator('.editor-sections a[href="#nested-publication"]').click();
       await page.locator('#nested-publication').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath('enriched-editor.png') });
       expect(await page.locator('html').evaluate(element => element.scrollWidth <= innerWidth)).toBe(true);
+      await page.locator('.editor-sections a[href="#editor-name"]').click();
       await page.getByLabel('Name', { exact: true }).fill(before.name);
       await save(page);
     });

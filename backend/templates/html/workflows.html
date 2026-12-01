@@ -2,7 +2,7 @@
 {% block title %}Workflows | bio.tools{% endblock %}
 {% block content %}
 <h1>Workflows</h1>
-<p>Explore annotated workflows or <a href="/workflows/design/">design your own workflow</a>.</p>
+<p><a href="/workflows/design/?view=community">Browse community workflows</a> or <a href="/workflows/design/">design your own workflow</a>.</p>
 <form method="get" class="workflow-search"><label for="workflow-query">Search workflows and annotations</label><div class="search-controls"><input id="workflow-query" name="q" value="{{ query }}" maxlength="200"><button type="submit">Search workflows</button> <a href="/workflows">Clear</a></div></form>
 {% if unavailable %}<p role="alert">Workflows could not be loaded. <a href="">Try again</a>.</p>{% else %}
 <div class="workflow-grid">

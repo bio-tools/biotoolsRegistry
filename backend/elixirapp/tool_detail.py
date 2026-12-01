@@ -30,6 +30,26 @@ def elixir_badges(mask):
     ) if isinstance(mask, int) and 0 < mask < 8 and mask & bit]
 
 
+def public_values(value, field):
+    if isinstance(value, dict) and field['kind'] == 'object':
+        return {name: public_values(item, child) for name, item in value.items()
+                if (child := field.get('fields', {}).get(name)) and child.get('public')}
+    if isinstance(value, list) and field['kind'] == 'array':
+        return [public_values(item, field['item']) for item in value]
+    return value
+
+
+def function_sections(data, field):
+    handled = {f'function.{parent}.{leaf}' for parent in ('operation', 'input.data', 'input.format', 'output.data', 'output.format')
+               for leaf in ('uri', 'term')}
+    handled.add('function.note')
+    return [
+        {'record': function, 'extra': public_fields(function, field['item'], handled=handled)}
+        for function in public_values(data.get('function') or [], field)
+        if isinstance(function, dict)
+    ]
+
+
 @require_safe
 @never_cache
 def detail(request, identifier):
@@ -54,10 +74,7 @@ def detail(request, identifier):
     if any(not fields[name]['public'] for name in specialized):
         return render(request, 'html/schema_unavailable.html', status=503)
     metadata = public_fields(data, descriptor['contract'], handled=specialized)
-    concept_paths = {f'function.{parent}.{leaf}' for parent in ('operation', 'input.data', 'input.format', 'output.data', 'output.format')
-                     for leaf in ('uri', 'term')}
-    functions = [{'record': record, 'extra': public_fields(value, fields['function']['item'], handled=concept_paths)}
-                 for record, value in zip(tool.function.all(), data.get('function') or [])]
+    functions = function_sections(data, fields['function'])
     publication_paths = {'publication.' + path for path in ('doi', 'pmid', 'pmcid', 'type', 'version', 'note',
         'metadata.title', 'metadata.authors.name', 'metadata.journal', 'metadata.date', 'metadata.abstract',
         'metadata.citationCount')}

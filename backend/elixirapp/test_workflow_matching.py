@@ -67,6 +67,23 @@ class WorkflowMatchingTests(TestCase):
         Format.objects.create(input=other_input, uri=BASE + 'format_1929', term='FASTA')
         self.assertEqual(self.get(**self.query()).json()['items'], [])
 
+    def test_operation_only_search_returns_each_visible_function_once(self):
+        no_io = Function.objects.create(resource=self.tool)
+        Operation.objects.create(function=no_io, uri=BASE + 'operation_0292', term='Alignment')
+        params = {'direction': 'output', 'operation': BASE + 'operation_0292', 'limit': '1'}
+        first = self.get(**params).json()
+        self.assertTrue(first['pagination']['next'])
+        second = self.get(**params, cursor=first['pagination']['next']).json()
+        self.assertIsNone(second['pagination']['next'])
+        matches = first['items'] + second['items']
+        self.assertEqual([item['resource']['id'] for item in matches], ['candidate', 'candidate'])
+        self.assertEqual(len({item['function']['id'] for item in matches}), 2)
+        for item in matches:
+            self.assertIsNone(item['io']['id'])
+            self.assertEqual(item['evidence']['operation']['state'], 'exact')
+            self.assertEqual(item['evidence']['data']['state'], 'not_requested')
+            self.assertEqual(item['evidence']['format']['state'], 'not_requested')
+
     def test_matching_is_independent_of_search_index_and_detects_annotation_edits(self):
         with patch('elasticsearch.Elasticsearch.search', side_effect=AssertionError('Search index must not be used')):
             before = self.get(**self.query()).json()['items'][0]

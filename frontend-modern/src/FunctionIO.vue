@@ -15,7 +15,6 @@ const dataPath = (item: IOItem) => [...itemPath(item), 'data'];
 <template>
   <section :id="fieldId(path)" class="io-list" tabindex="-1" :aria-label="kind === 'input' ? 'Inputs' : 'Outputs'">
     <h3>{{ schema?.label || (kind === 'input' ? 'Inputs' : 'Outputs') }}</h3>
-    <p v-if="schema?.help" class="schema-help">{{ schema.help }}</p>
     <p class="nested-error">{{ errorsAt(errors, path).join(' ') }}</p>
     <section v-for="(item, index) in modelValue" :key="item.id" :id="fieldId(itemPath(item))" class="io-entry" tabindex="-1"
       :aria-labelledby="fieldId(itemPath(item)) + '-title'" :data-io-id="item.id">
@@ -37,7 +36,7 @@ const dataPath = (item: IOItem) => [...itemPath(item), 'data'];
           <SchemaFields v-if="item.value.data" :record="item.value.data" :fields="schema?.item?.fields?.data?.fields || {}" :path="dataPath(item)"
             :exclude="['uri', 'term']" :errors="errors" :disabled="disabled" :endpoint="endpoint" />
         </div>
-        <EdamConcepts v-model="item.value.format" scope="format" :schema="schema?.item?.fields?.format" :path="[...itemPath(item), 'format']" :endpoint="endpoint" :errors="errors" :disabled="disabled" />
+        <EdamConcepts v-model="item.value.format" scope="format" hide-help :schema="schema?.item?.fields?.format" :path="[...itemPath(item), 'format']" :endpoint="endpoint" :errors="errors" :disabled="disabled" />
         <SchemaFields :record="item.value" :fields="schema?.item?.fields || {}" :path="itemPath(item)"
           :exclude="['data', 'format']" :errors="errors" :disabled="disabled" :endpoint="endpoint" />
       </template>

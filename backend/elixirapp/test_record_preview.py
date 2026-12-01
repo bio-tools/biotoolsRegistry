@@ -44,6 +44,21 @@ class RecordPreviewTests(SimpleTestCase):
         self.assertNotIn('editPermission', body)
         self.assertNotIn('badge.dimensions.ai', body)
 
+    def test_keeps_each_functions_inputs_outputs_and_note_in_its_own_row(self, _definitions):
+        self.draft['function'] = [
+            {'note': 'First function note', 'input': [{'data': {'term': 'First input'}}],
+             'operation': [{'term': 'First operation'}], 'output': [{'data': {'term': 'First output'}}]},
+            {'note': 'Second function note', 'input': [{'data': {'term': 'Second input'}}],
+             'operation': [{'term': 'Second operation'}], 'output': [{'data': {'term': 'Second output'}}]},
+        ]
+        body = preview(self.request()).content.decode()
+        rows = [row.split('</section>', 1)[0] for row in body.split('class="function-row"')[1:]]
+        self.assertEqual(len(rows), 2)
+        for row, own, other in zip(rows, ('First', 'Second'), ('Second', 'First')):
+            for annotation in ('function note', 'input', 'operation', 'output'):
+                self.assertIn(f'{own} {annotation}', row)
+                self.assertNotIn(f'{other} {annotation}', row)
+
     def test_canonical_preview_routes_reach_the_preview_view(self, _definitions):
         self.assertIs(resolve('/register/record-preview/').func, preview)
         self.assertIs(resolve('/draft-id/edit/record-preview/').func, preview)

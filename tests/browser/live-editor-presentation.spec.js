@@ -71,8 +71,8 @@ test.describe('Annotation editor presentation', () => {
       await mountEditor(page, fixtures.rich);
       await expect(page.locator('.resource-editor')).toBeVisible();
       await expect(page.locator('.editor-card')).toBeVisible();
-      await expect(page.locator('.metadata-section').first()).toBeVisible();
-      await expect(page.locator('.function-editor')).toBeVisible();
+      await expect(page.locator('#metadata-labels')).toBeHidden();
+      await expect(page.locator('.function-editor')).toBeHidden();
       await expect(page.locator('.editor-help')).toHaveAttribute('title', /current record in JSON format/);
       await page.locator('.editor-json-panel summary').click();
       const json = page.getByLabel('Resource JSON', { exact: true });
@@ -84,12 +84,13 @@ test.describe('Annotation editor presentation', () => {
       value.credit[0].name = 'A different contributor';
       await json.fill(JSON.stringify(value, null, 2));
       await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Changed in JSON');
+      await page.locator('.editor-sections a[href="#nested-credit"]').click();
       await expect(page.locator('#nested-credit input[id$="-name"]').first()).toHaveValue('A different contributor');
+      await page.locator('.editor-sections a[href="#editor-name"]').click();
       await json.fill('{broken');
       await expect(page.locator('.json-error')).toContainText('incomplete or invalid');
       await expect(page.getByLabel('Name', { exact: true })).toBeDisabled();
       await expect(page.getByRole('button', { name: /^(Save changes|Publish tool)$/ })).toBeDisabled();
-      await page.locator('.editor-json-panel summary').click();
       await expect(page.locator('.json-error')).toBeVisible();
       await page.getByRole('button', { name: 'Restore JSON from form' }).click();
       await expect(page.getByLabel('Name', { exact: true })).toBeEnabled();

@@ -50,7 +50,7 @@
   {% if tool.confidence_flag and tool.confidence_flag != 'tool' %}<p class="record-notice">Automatically generated entry. Confidence: <strong>{{ tool.confidence_flag }}</strong>.</p>{% endif %}
   {% if tool.owner.username == 'pub2tools2024' or tool.owner.username == 'pub2tools2025' %}<p class="record-notice">Literature-derived annotation from Pub2Tools; fields may need verification.</p>{% endif %}
   <nav class="section-nav" aria-label="Tool sections">
-    <a href="#overview">Overview</a>{% if tool.function.all %}<a href="#functions">Functions</a>{% endif %}
+    <a href="#overview">Overview</a>{% if functions %}<a href="#functions">Functions</a>{% endif %}
     {% if tool.publication.all %}<a href="#publications">Publications</a>{% endif %}
     {% for node in metadata_sections %}<a href="#metadata-{{ node.name }}">{{ node.label }}</a>{% endfor %}
     <a href="#record">Registry record</a>
@@ -61,23 +61,28 @@
         {% if tool.description|length > 260 %}<p class="description">{{ tool.description }}</p>{% endif %}
         {% if tool.topic.all %}<h3>{{ schema_fields.topic.label }}</h3><ul class="topic-list">{% for topic in tool.topic.all %}<li>{% edam_term topic 'topicID' %}</li>{% endfor %}</ul>{% elif tool.description|length <= 260 %}<p class="muted">No topics specified.</p>{% endif %}
       </section>
-      {% if tool.function.all %}<section id="functions" class="detail-section"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{% static 'html/field-icons.svg' %}#function"></use></svg>{{ schema_fields.function.label }}</h2>
+      {% if functions %}<section id="functions" class="detail-section"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{% static 'html/field-icons.svg' %}#function"></use></svg>{{ schema_fields.function.label }}</h2>
+        <div class="function-stack">
         {% for entry in functions %}{% with function=entry.record %}<section class="function-row" aria-labelledby="function-{{ forloop.counter }}">
-          <h3 id="function-{{ forloop.counter }}">Function {{ forloop.counter }}</h3>
+          <header class="function-header">
+            <h3 id="function-{{ forloop.counter }}">Function {{ forloop.counter }}</h3>
+            {% if function.note %}<p class="metadata-note">{{ function.note }}</p>{% endif %}
+          </header>
           <div class="function-flow" role="group" aria-label="Function {{ forloop.counter }}: input to operation to output">
-            <div class="function-branch"><h4>Inputs</h4>{% include 'html/detail/io.html' with items=function.input.all data_field='inputDataTypeID' format_field='inputDataFormatID' %}</div>
+            <div class="function-branch"><h4>Inputs</h4>{% include 'html/detail/io.html' with items=function.input data_field='inputDataTypeID' format_field='inputDataFormatID' request=request only %}</div>
             <span class="function-arrow" aria-hidden="true">→</span>
             <div class="operations">
               <h4><svg class="ui-icon" aria-hidden="true"><use href="{% static 'html/field-icons.svg' %}#function"></use></svg>Operations</h4>
-              {% if function.operation.all %}<ul class="operation-list" role="list">
-                {% for operation in function.operation.all %}<li>{% edam_term operation 'operationID' %}</li>{% endfor %}
+              {% if function.operation %}<ul class="operation-list" role="list">
+                {% for operation in function.operation %}<li>{% edam_term operation 'operationID' %}</li>{% endfor %}
               </ul>{% else %}<span class="muted">Not specified</span>{% endif %}
             </div>
             <span class="function-arrow" aria-hidden="true">→</span>
-            <div class="function-branch function-output"><h4>Outputs</h4>{% include 'html/detail/io.html' with items=function.output.all data_field='outputDataTypeID' format_field='outputDataFormatID' %}</div>
+            <div class="function-branch function-output"><h4>Outputs</h4>{% include 'html/detail/io.html' with items=function.output data_field='outputDataTypeID' format_field='outputDataFormatID' request=request only %}</div>
           </div>
           {% if entry.extra %}{% include 'html/detail/schema_fields.html' with nodes=entry.extra %}{% endif %}
         </section>{% endwith %}{% endfor %}
+        </div>
       </section>{% endif %}
       {% for node in metadata_sections %}<section id="metadata-{{ node.name }}" class="detail-section"><h2>{% section_icon node.name node.kind as icon %}<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{% static 'html/field-icons.svg' %}#{{ icon }}"></use></svg>{{ node.label }}</h2>
         <ul class="resource-links">{% for entry in node.entries %}<li>{% include 'html/detail/schema_fields.html' with nodes=entry %}</li>{% endfor %}</ul>

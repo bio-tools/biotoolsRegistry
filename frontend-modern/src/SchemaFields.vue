@@ -32,7 +32,7 @@ function emptyValue(field: Field): unknown {
 </script>
 
 <template>
-  <div class="metadata-grid schema-fields">
+  <div v-if="visible.length" class="metadata-grid schema-fields">
     <template v-for="[name, field] in visible" :key="name">
       <EdamConcepts v-if="field.path === 'topic'" :model-value="concepts(record[name])" @update:model-value="record[name] = $event"
         scope="topic" :schema="field" :path="[...path, name]" :endpoint="endpoint" :errors="errors" :disabled="disabled" />

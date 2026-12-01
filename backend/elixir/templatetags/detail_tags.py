@@ -114,7 +114,7 @@ def edam_definitions():
 
 @register.inclusion_tag('html/detail/term.html', takes_context=True)
 def edam_term(context, term, field):
-    uri = term.uri if term else ''
+    uri = term.get('uri') if isinstance(term, dict) else getattr(term, 'uri', None)
     match = re.fullmatch(r'https?://edamontology.org/((?:topic|operation|data|format)_\d+)', uri or '')
     identifier = match.group(1) if match else ''
     scope = identifier.split('_')[0] if identifier else ''
@@ -124,7 +124,7 @@ def edam_term(context, term, field):
         if not hasattr(request, '_edam_definitions'):
             request._edam_definitions = edam_definitions()
         definition = request._edam_definitions.get('http://edamontology.org/' + identifier, '')
-    label = (term.term if term else '') or ('EDAM term' if uri else '')
+    label = (term.get('term') if isinstance(term, dict) else getattr(term, 'term', None)) or ('EDAM term' if uri else '')
     search_title = ('Search bio.tools for tools annotated with ' + label)
     if definition:
         search_title = definition + ' — ' + search_title
